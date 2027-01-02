@@ -53,11 +53,12 @@ progress { width: 160px; height: 8px; vertical-align: middle; }
     <button id="clear" disabled>Clear</button>
     <button id="save" hidden>Save audio</button>
     <button id="ble" class="primary" disabled>Kết nối Leanbot qua BLE</button>
+    <button id="voice-route" type="button">Lệnh giọng nói: IoT</button>
   </div>
   <div id="voice-help" class="sub">
-    Lệnh: “Leanbot, go forward”, “turn left”, “turn right”, “go back”, hoặc “stop”.
-    LED: “turn on red/green/blue/yellow/purple/white” hoặc “turn off the lights”.
-    Khi nghe “Leanbot”, robot bật 4 LED trắng và bíp một tiếng.
+    IoT từ xa: “Leanbot, bật đèn trắng/turn on white”, “turn on red”, “turn off the lights”, hoặc “stop”.
+    Cần tạo thuộc tính số nguyên <code>VoiceLedCommand</code> trên Asset, bật Public read cho Asset và Public write riêng cho thuộc tính này.
+    Nếu trình duyệt báo CORS, quản trị viên Pythaverse cần cho phép origin GitHub Pages. IoT chỉ nhận LED và STOP; bấm nút để chuyển BLE.
   </div>
   <div id="dl" hidden></div>
   <div id="status">Loading…</div>
@@ -467,25 +468,32 @@ const loaded = {}, loading = {};
 // ---- Leanbot voice commands (Web Bluetooth) ----
 const LEANBOT_SERVICE_UUID = "0000ffe0-0000-1000-8000-00805f9b34fb";
 const LEANBOT_SERIAL_UUID = "0000ffe1-0000-1000-8000-00805f9b34fb";
+const IOT_BASE_URL = "https://iot.pythaverse.space";
+const IOT_REALM = "pythaverse";
+const IOT_ASSET_ID = "6bdpWuog3KC4AZZ99JhnOj";
+const IOT_VOICE_ATTRIBUTE = "VoiceLedCommand";
+let voiceTransport = "iot";
+let iotCommandSequence = 0;
 const WAKE_WORDS = [
-  "leanbot", "lean bot", "hey leanbot", "hello leanbot", "okay leanbot",
-  "lin bot", "linbot", "lin bon", "linbon", "limportmup",
-  "lên bọt", "lên bót", "lên bot", "lin bọt", "lin bót", "len bọt", "len bót",
-  "lên bọt lên bọt", "robot", "rô bốt", "bot ơi"
+  "leanbot", "lean bot", "leanbert", "hey leanbot", "hello leanbot", "okay leanbot",
+  "lin bot", "linbot", "lin bon", "linbon", "linbort", "linboard", "lin board", "linboard bot", "limportmup",
+  "lên bọt", "lên bót", "lên bot", "lên bốt", "lên một", "lấy bọt",
+  "lin bọt", "lin bót", "len bọt", "len bót", "lên bọt lên bọt",
+  "bót ơi", "bon ơi", "bột", "robot", "rô bốt", "bot ơi"
 ];
 const COLOR_COMMANDS = [
-  { cmd: "1", keywords: ["bật đèn màu đỏ", "bật đèn đỏ", "đèn màu đỏ", "đèn đỏ", "màu đỏ", "red light", "turn on red", "switch on red", "set the lights red", "make it red", "red"] },
-  { cmd: "2", keywords: ["bật đèn màu xanh lá", "bật đèn xanh lá", "đèn màu xanh lá", "đèn xanh lá", "màu xanh lá", "green light", "turn on green", "switch on green", "set the lights green", "make it green", "green"] },
   { cmd: "3", keywords: ["bật đèn màu xanh dương", "bật đèn xanh dương", "đèn màu xanh dương", "đèn xanh dương", "màu xanh dương", "đèn xanh biển", "màu xanh biển", "blue light", "turn on blue", "switch on blue", "set the lights blue", "make it blue", "blue"] },
-  { cmd: "4", keywords: ["bật đèn màu vàng", "bật đèn vàng", "đèn màu vàng", "đèn vàng", "màu vàng", "yellow light", "turn on yellow", "switch on yellow", "set the lights yellow", "make it yellow", "yellow"] },
+  { cmd: "1", keywords: ["bật đèn màu đỏ", "bật đèn đỏ", "đèn màu đỏ", "đèn đỏ", "màu đỏ", "rét", "red light", "turn on red", "switch on red", "set the lights red", "make it red", "red"] },
+  { cmd: "2", keywords: ["bật đèn màu xanh lá", "bật đèn xanh lá", "đèn màu xanh lá", "đèn xanh lá", "màu xanh lá", "màu xanh", "đèn xanh", "xanh", "green light", "turn on green", "switch on green", "set the lights green", "make it green", "green"] },
+  { cmd: "4", keywords: ["bật đèn màu vàng", "bật đèn vàng", "đèn màu vàng", "đèn vàng", "màu vàng", "zelo", "yellow light", "turn on yellow", "switch on yellow", "set the lights yellow", "make it yellow", "yellow"] },
   { cmd: "5", keywords: ["bật đèn màu tím", "bật đèn tím", "đèn màu tím", "đèn tím", "màu tím", "purple light", "turn on purple", "switch on purple", "set the lights purple", "make it purple", "purple"] },
   { cmd: "6", keywords: ["bật đèn màu trắng", "bật đèn trắng", "đèn màu trắng", "đèn trắng", "màu trắng", "white light", "turn on white", "switch on white", "set the lights white", "make it white", "white"] },
   { cmd: "0", keywords: ["tắt đèn", "tắt led", "tắt đèn led", "đèn tắt", "turn off the light", "turn off light", "turn off the lights", "switch off the lights", "lights off", "light off"] }
 ];
 const COMMAND_MAP = [
-  { cmd: "S", keywords: ["dừng", "dừng lại", "ngừng", "đứng lại", "đứng yên", "dừng xe", "thắng", "phanh", "hãm lại", "stop", "stop moving", "stop the robot", "halt", "brake", "freeze", "stay still"] },
-  { cmd: "F", keywords: ["tiến", "tiến lên", "đi tới", "đi về phía trước", "đi thẳng", "chạy thẳng", "lên trước", "đi thắng", "đi thạnh", "đi thặng", "thạnh", "thặng", "thằng", "forward", "go forward", "move forward", "drive forward", "go straight", "straight ahead", "move ahead", "go ahead", "ahead"] },
-  { cmd: "B", keywords: ["lùi", "đi lùi", "về sau", "lùi lại", "đi về phía sau", "back", "backward", "go back", "move back", "move backward", "go backward", "go backwards", "reverse", "reverse direction"] },
+  { cmd: "S", keywords: ["dừng", "dừng lại", "ngừng", "đứng lại", "đứng yên", "dừng xe", "thắng", "bớt", "phanh", "hãm lại", "stop", "stop moving", "stop the robot", "halt", "brake", "freeze", "stay still", "bye", "goodbye"] },
+  { cmd: "F", keywords: ["tiến", "tiến lên", "lên đi", "đi tới", "đi về phía trước", "đi thẳng", "chạy thẳng", "lên trước", "đi thắng", "đi thạnh", "đi thặng", "thạnh", "thặng", "thằng", "forward", "go forward", "move forward", "drive forward", "go straight", "straight ahead", "move ahead", "go ahead", "ahead"] },
+  { cmd: "B", keywords: ["lùi", "lui", "lưu", "đi lùi", "về sau", "lùi lại", "đi về phía sau", "back", "backward", "go back", "move back", "move backward", "go backward", "go backwards", "reverse", "reverse direction"] },
   { cmd: "L", keywords: ["rẽ trái", "vẽ trái", "bên trái", "quay trái", "trái", "left", "turn left", "go left", "move left"] },
   { cmd: "R", keywords: ["rẽ phải", "bên phải", "quay phải", "phải", "right", "turn right", "go right", "move right"] },
   { cmd: "G", keywords: ["gắp", "cấp", "kẹp", "nhặt", "giữ vật"] },
@@ -498,6 +506,47 @@ let lastWakeFeedbackTime = 0;
 let wakeUntil = 0;
 const VOICE_COOLDOWN_MS = 1200;
 const WAKE_WINDOW_MS = 6000;
+
+function updateVoiceRouteButton() {
+  $("voice-route").textContent = `Lệnh giọng nói: ${voiceTransport === "iot" ? "IoT" : "BLE"}`;
+}
+
+function nextIoTCommandSequence() {
+  let previous = 0;
+  try { previous = Number(localStorage.getItem("tinyasr.iot.commandSequence")); } catch {}
+  if (!Number.isSafeInteger(previous) || previous < 0 || previous >= 1000000) {
+    previous = Date.now() % 1000000;
+  }
+  iotCommandSequence = (previous + 1) % 1000000 || 1;
+  try { localStorage.setItem("tinyasr.iot.commandSequence", String(iotCommandSequence)); } catch {}
+  return iotCommandSequence;
+}
+
+async function sendIoTVoiceCommand(cmd) {
+  const commandCodes = { "0": 0, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, W: 7, S: 8 };
+  if (!Object.prototype.hasOwnProperty.call(commandCodes, cmd)) {
+    status("IoT chỉ cho phép LED và dừng; lệnh di chuyển cần kết nối BLE.");
+    return;
+  }
+
+  const value = nextIoTCommandSequence() * 10 + commandCodes[cmd];
+  const url = `${IOT_BASE_URL}/api/${encodeURIComponent(IOT_REALM)}/asset/${encodeURIComponent(IOT_ASSET_ID)}/attribute/${encodeURIComponent(IOT_VOICE_ATTRIBUTE)}`;
+  try {
+    const response = await fetch(url, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(value)
+    });
+    if (!response.ok) {
+      status(`Pythaverse từ chối lệnh IoT (HTTP ${response.status}). Kiểm tra quyền ghi công khai của ${IOT_VOICE_ATTRIBUTE}.`);
+      return;
+    }
+    status(`Đã gửi lệnh IoT ${esc(cmd)} tới Leanbot.`);
+  } catch (err) {
+    status("Không gửi được lệnh IoT. Kiểm tra quyền Public write và CORS của Pythaverse cho trang TinyASR.");
+    console.error("Pythaverse IoT command failed:", err);
+  }
+}
 
 async function connectLeanbot() {
   if (!navigator.bluetooth) {
@@ -548,6 +597,10 @@ function onLeanbotDisconnected() {
 }
 
 async function sendLeanbotCommand(cmd) {
+  if (voiceTransport === "iot") {
+    await sendIoTVoiceCommand(cmd);
+    return;
+  }
   if (!leanbotCharacteristic || !leanbotDevice?.gatt?.connected) {
     status(`Nhận lệnh ${esc(cmd)} nhưng Leanbot chưa kết nối.`);
     console.log("Voice command:", cmd);
@@ -1019,6 +1072,14 @@ document.addEventListener("dragover", ev => ev.preventDefault());
 document.addEventListener("drop", ev => { ev.preventDefault(); ev.dataTransfer.files[0] && transcribeFile(ev.dataTransfer.files[0]); });
 $("clear").onclick = clearText;
 $("ble").onclick = connectLeanbot;
+$("voice-route").onclick = () => {
+  voiceTransport = voiceTransport === "iot" ? "ble" : "iot";
+  updateVoiceRouteButton();
+  status(voiceTransport === "iot"
+    ? "Đã chọn điều khiển giọng nói qua Internet (Pythaverse IoT)."
+    : "Đã chọn điều khiển giọng nói qua BLE; cần ở gần Leanbot.");
+};
+updateVoiceRouteButton();
 $("out").addEventListener("click", ev => {
   const w = ev.target.closest(".w.click"); if (!w) return;
   const pl = $("player"), t = +w.dataset.t;
