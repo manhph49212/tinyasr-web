@@ -54,6 +54,7 @@ progress { width: 160px; height: 8px; vertical-align: middle; }
     <button id="save" hidden>Save audio</button>
     <button id="ble" class="primary" disabled>Kết nối Leanbot qua BLE</button>
     <button id="voice-route" type="button">Lệnh giọng nói: IoT</button>
+    <button id="iot-test" type="button">Thử IoT: LED trắng</button>
   </div>
   <div id="voice-help" class="sub">
     IoT từ xa: “Leanbot, bật đèn trắng/turn on white”, “turn on red”, “turn off the lights”, hoặc “stop”.
@@ -1079,6 +1080,7 @@ $("voice-route").onclick = () => {
     ? "Đã chọn điều khiển giọng nói qua Internet (Pythaverse IoT)."
     : "Đã chọn điều khiển giọng nói qua BLE; cần ở gần Leanbot.");
 };
+$("iot-test").onclick = () => sendIoTVoiceCommand("6");
 updateVoiceRouteButton();
 $("out").addEventListener("click", ev => {
   const w = ev.target.closest(".w.click"); if (!w) return;
